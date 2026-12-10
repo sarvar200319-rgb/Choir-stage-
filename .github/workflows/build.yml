@@ -7,36 +7,37 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
       - name: Find project
-        shell: pwsh
         run: |
-          $cm = Get-ChildItem -Recurse -Filter CMakeLists.txt | Select-String -Pattern 'juce_add_plugin' -List | Select-Object -First 1
-          if (-not $cm) { throw "CMakeLists.txt not found" }
-          $dir = Split-Path $cm.Path
-          Write-Host "Project dir: $dir"
-          "PROJECT_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          find . -maxdepth 3 -name CMakeLists.txt -not -path "./build/*"
+          ROOT=$(dirname "$(find . -maxdepth 3 -name CMakeLists.txt -not -path './build/*' | head -1)")
+          echo "Project folder: $ROOT"
+          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
 
       - name: Configure
-        shell: pwsh
-        run: cmake -S "$env:PROJECT_DIR" -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S "$ROOT" -B build -A x64
 
       - name: Build
-        shell: pwsh
         run: cmake --build build --config Release --parallel
 
       - name: Collect plugin
-        shell: pwsh
         run: |
-          $found = Get-ChildItem -Path build -Recurse -Directory -Filter *.vst3
-          if (-not $found) { throw "No .vst3 found after build" }
-          New-Item -ItemType Directory -Force -Path out | Out-Null
-          foreach ($f in $found) {
-            Write-Host "Found: $($f.FullName)"
-            Copy-Item $f.FullName -Destination out -Recurse -Force - name: Upload VST3
+          echo "Found VST3 files:"
+          find build -iname "*.vst3"
+          mkdir -p out
+          find build -iname "*.vst3" -prune -exec cp -r {} out/ \;
+          ls -R out | head -50
+          test -n "$(ls -A out)"
+
+      - name: Upload plugin
         uses: actions/upload-artifact@v4
         with:
           name: ChoirStage-VST3-Windows
-          path: out
+          path: out/
+          if-no-files-found: error
