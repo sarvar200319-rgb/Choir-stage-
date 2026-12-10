@@ -9,12 +9,34 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Find project
+        shell: pwsh
+        run: |
+          $cm = Get-ChildItem -Recurse -Filter CMakeLists.txt | Select-String -Pattern 'juce_add_plugin' -List | Select-Object -First 1
+          if (-not $cm) { throw "CMakeLists.txt not found" }
+          $dir = Split-Path $cm.Path
+          Write-Host "Project dir: $dir"
+          "PROJECT_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        shell: pwsh
+        run: cmake -S "$env:PROJECT_DIR" -B build -DCMAKE_BUILD_TYPE=Release
+
       - name: Build
+        shell: pwsh
         run: cmake --build build --config Release --parallel
-      - name: Upload VST3
+
+      - name: Collect plugin
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem -Path build -Recurse -Directory -Filter *.vst3
+          if (-not $found) { throw "No .vst3 found after build" }
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          foreach ($f in $found) {
+            Write-Host "Found: $($f.FullName)"
+            Copy-Item $f.FullName -Destination out -Recurse -Force - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
           name: ChoirStage-VST3-Windows
-          path: build/ChoirStage_artefacts/Release/VST3/ Вставьте его, нажмите Commit changes, потом откройте вкладку Actions.
+          path: out
